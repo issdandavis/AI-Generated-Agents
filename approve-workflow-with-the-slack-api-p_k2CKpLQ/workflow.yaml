@@ -1,0 +1,241 @@
+schema: workflow/2022.04
+name: Approve Workflow with the Slack API
+triggers:
+- id: ti_VZTjQnE
+steps:
+- namespace: monitor_github_status
+  runtime: nodejs20.x
+  uses: "./monitor_github_status/actions/get-current-user/get-current-user.mjs"
+  props:
+    github:
+      authProvisionId: apn_z8hdp7M
+- namespace: monitor_openai_status
+  runtime: nodejs20.x
+  uses: "./monitor_openai_status/entry.js"
+  props:
+    app:
+    modelId: gpt-3.5-turbo
+    userMessage: API health check - please respond with 'OK' if you're operational
+    systemInstructions: You are a monitoring system. Respond briefly to confirm API
+      availability.
+    temperature: '1'
+    topP: '1'
+    frequencyPenalty: '0'
+    presencePenalty: '0'
+    responseFormat: text
+- namespace: monitor_grok_status
+  runtime: nodejs20.x
+  uses: "./monitor_grok_status/entry.js"
+- namespace: monitor_zapier_status
+  runtime: nodejs20.x
+  uses: "./monitor_zapier_status/entry.js"
+- namespace: monitor_claude_status
+  runtime: nodejs20.x
+  uses: "./monitor_claude_status/entry.js"
+- namespace: monitor_dropbox_status
+  runtime: nodejs20.x
+  uses: "./monitor_dropbox_status/entry.js"
+  props:
+    dropbox:
+      authProvisionId: apn_lmhKpDb
+    includeDeleted: false
+    limit: 10
+- namespace: sync_files_to_dropbox
+  runtime: nodejs20.x
+  uses: "./sync_files_to_dropbox/entry.js"
+  props:
+    dropbox:
+      authProvisionId: apn_lmhKpDb
+    github:
+      authProvisionId: apn_z8hdp7M
+    repoFullname: issdandavis/AI-Agent-Workflow
+    dropboxBasePath: "/GitHub-Sync"
+    includeMetadata: true
+    maxFileSize: 50
+- namespace: send_status_alerts
+  runtime: nodejs20.x
+  uses: slack-send-message-to-channel@0.0.5
+  props:
+    slack:
+      authProvisionId: apn_eahdDx8
+    conversation:
+      __lv:
+        label: 'Public channel: proj-'
+        value: C09UGUWEQ3D
+    text: "\U0001F680 *Creative Project Automation Status Report*\n\n\U0001F4CA *Service
+      Status Overview:*\n• GitHub: ✅ User `{{ steps.monitor_github_status.$return_value.user.login
+      }}` active\n• OpenAI: ✅ {{ steps.monitor_openai_status.$return_value.message
+      }}\n• Grok/X: {{ steps.monitor_grok_status.$return_value.overall_status ===
+      'OPERATIONAL' ? '✅' : '⚠️' }} {{ steps.monitor_grok_status.$return_value.summary.operational_services
+      }}/{{ steps.monitor_grok_status.$return_value.summary.total_services_checked
+      }} services operational\n• Zapier: {{ steps.monitor_zapier_status.$return_value.overall_status
+      === 'All Systems Operational' ? '✅' : '⚠️' }} {{ steps.monitor_zapier_status.$return_value.status_description
+      }}\n• Claude.ai: {{ steps.monitor_claude_status.$return_value.status === 'OPERATIONAL'
+      ? '✅' : '⚠️' }} {{ steps.monitor_claude_status.$return_value.status }}\n• Dropbox:
+      ✅ {{ steps.monitor_dropbox_status.$return_value.account.name }} - {{ steps.monitor_dropbox_status.$return_value.storage.utilizationPercentage
+      }} storage used\n\n\U0001F4C1 *File Sync Status:*\n• Repository: {{ steps.sync_files_to_dropbox.$return_value.repository.full_name
+      }}\n• Files Synced: {{ steps.sync_files_to_dropbox.$return_value.sync.synced_files
+      }} files\n• Last Sync: {{ steps.sync_files_to_dropbox.$return_value.sync.completed_at
+      }}\n\n⏰ *Report Generated:* {{ steps.trigger.event.timezone_configured.pretty.date
+      }} at {{ steps.trigger.event.timezone_configured.pretty.time }}"
+    mrkdwn: true
+    as_user: false
+    include_sent_via_pipedream_flag: true
+    thread_broadcast: false
+    unfurl_links: false
+    unfurl_media: false
+- namespace: smart_file_aggregation
+  runtime: nodejs20.x
+  uses: "./smart_file_aggregation/entry.js"
+  props:
+    google_drive:
+      authProvisionId: apn_OghVxYm
+    github:
+      authProvisionId: apn_z8hdp7M
+    dropbox:
+      authProvisionId: apn_lmhKpDb
+    data_store:
+      storeId: ds_GBuqXzp
+    maxFilesPerService: 100
+    enableAiCategorization: true
+- namespace: ai_file_organization
+  runtime: nodejs20.x
+  uses: "./ai_file_organization/entry.js"
+  props:
+    app:
+    modelId: gpt-4.1
+    userMessage: |-
+      Analyze this comprehensive file inventory and create an AI-powered organization system:
+
+      File Inventory Summary:
+      - Total Files: {{ steps.smart_file_aggregation.$return_value.summary.totalFiles }}
+      - Total Size: {{ steps.smart_file_aggregation.$return_value.summary.totalSize }} bytes
+      - Services: Google Drive ({{ steps.smart_file_aggregation.$return_value.services.googleDrive.totalFiles }} files), GitHub ({{ steps.smart_file_aggregation.$return_value.services.github.totalFiles }} files), Dropbox ({{ steps.smart_file_aggregation.$return_value.services.dropbox.totalFiles }} files)
+
+      File Categories:
+      - Documents: {{ steps.smart_file_aggregation.$return_value.categories.byType.documents ? steps.smart_file_aggregation.$return_value.categories.byType.documents.length : 0 }}
+      - PDFs: {{ steps.smart_file_aggregation.$return_value.categories.byType.pdfs ? steps.smart_file_aggregation.$return_value.categories.byType.pdfs.length : 0 }}
+      - Code Files: {{ steps.smart_file_aggregation.$return_value.categories.byType.code ? steps.smart_file_aggregation.$return_value.categories.byType.code.length : 0 }}
+      - Images: {{ steps.smart_file_aggregation.$return_value.categories.byType.images ? steps.smart_file_aggregation.$return_value.categories.byType.images.length : 0 }}
+      - Text Files: {{ steps.smart_file_aggregation.$return_value.categories.byType.text ? steps.smart_file_aggregation.$return_value.categories.byType.text.length : 0 }}
+
+      Please provide:
+      1. Smart folder structure recommendations for Dropbox organization
+      2. Searchable metadata tags for each file category
+      3. Automated filing rules based on file types and sources
+      4. Duplicate detection and cleanup suggestions
+      5. Cross-platform sync optimization recommendations
+      6. AI-powered search keywords for easy retrieval from any device
+
+      Format as actionable JSON structure for automated implementation.
+    systemInstructions: You are an expert AI file organization system. Create intelligent,
+      automated file management solutions that work seamlessly across multiple cloud
+      storage platforms. Focus on practical, implementable recommendations that enable
+      easy file retrieval from any device. Provide structured, actionable responses
+      that can be automated.
+    temperature: '1'
+    topP: '1'
+    frequencyPenalty: '0'
+    presencePenalty: '0'
+    responseFormat: text
+- namespace: multi_cloud_sync_engine
+  runtime: nodejs20.x
+  uses: "./multi_cloud_sync_engine/entry.js"
+  props:
+    dropbox:
+      authProvisionId: apn_lmhKpDb
+    google_drive:
+      authProvisionId: apn_OghVxYm
+    data_store:
+      storeId: ds_GBuqXzp
+    maxFilesPerRun: 500
+    maxExecutionTimeMinutes: 5
+    fileSizeLimitMB: 50
+    priorityDays: 30
+    enableProgressiveSync: true
+- namespace: automated_workflow_orchestration
+  runtime: nodejs20.x
+  uses: "./automated_workflow_orchestration/entry.js"
+  props:
+    repoFullname: issdandavis/GitHub
+    backupFolder: GitHub-Backups
+    syncBetweenClouds: true
+    enableCommitTracking: true
+    enableIssueManagement: true
+- namespace: intelligent_search_retrieval
+  runtime: nodejs20.x
+  uses: "./intelligent_search_retrieval/entry.js"
+  props:
+    fileName: "{{ steps.smart_file_aggregation.$return_value.categories.byAge.recent[0]?.name
+      || 'recent files' }}"
+    filePath: "{{ steps.smart_file_aggregation.$return_value.categories.byAge.recent[0]?.path
+      || 'aggregated files' }}"
+    fileType:
+    cloudService:
+    searchQuery: recent files
+    fileSize:
+    lastModified:
+- namespace: creative_collaboration_meetings
+  runtime: nodejs20.x
+  uses: "./creative_collaboration_meetings/entry.js"
+  props:
+    topic: 'Creative Collaboration Session - {{ steps.smart_file_aggregation.$return_value.categories.byType.documents.length
+      > 0 ? ''Book Writing'' : ''Game Development'' }} Project'
+    type: 2
+    start_time: "{{ new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0,
+      19) }}"
+    duration: 90
+    timezone:
+    password:
+    agenda: 'Creative collaboration session to review and work on projects. Files
+      to discuss: {{ steps.smart_file_aggregation.$return_value.summary.totalFiles
+      }} total files across {{ steps.smart_file_aggregation.$return_value.summary.servicesScanned
+      }} services. Recent activity: {{ steps.smart_file_aggregation.$return_value.categories.byAge.recent.length
+      }} recent files updated.'
+    settings: '{"host_video": true, "participant_video": true, "cn_meeting": false,
+      "in_meeting": false, "join_before_host": false, "mute_upon_entry": false, "watermark":
+      false, "use_pmi": false, "approval_type": 2, "audio": "both", "auto_recording":
+      "cloud", "enforce_login": false, "waiting_room": true, "allow_multiple_devices":
+      true}'
+- namespace: enhanced_slack_collaboration
+  runtime: nodejs20.x
+  uses: "./enhanced_slack_collaboration/actions/send-block-kit-message/send-block-kit-message.mjs"
+  props:
+    text: "\U0001F3AE\U0001F4DA Creative Collaboration Update: New meeting scheduled
+      for {{ steps.creative_collaboration_meetings.$return_value.topic }} - {{ steps.smart_file_aggregation.$return_value.summary.totalFiles
+      }} files ready for review"
+    as_user:
+    include_sent_via_pipedream_flag: true
+    customizeBotSettings:
+    username:
+    icon_emoji:
+    thread_broadcast: false
+    unfurl_links: false
+    unfurl_media: false
+- namespace: creative_payment_processing
+  runtime: nodejs20.x
+  uses: "./creative_payment_processing/actions/create-payment-intent/create-payment-intent.mjs"
+  props:
+    amount: 500000
+    country: US
+    currency: usd
+    paymentMethodTypes:
+    - card
+    statementDescriptor: Creative Services
+    statementDescriptorSuffix:
+    metadata:
+- namespace: creative_project_management
+  runtime: nodejs20.x
+  uses: "./creative_project_management/actions/create-page-from-database/create-page-from-database.mjs"
+  props:
+    properties:
+      Project Type: "{{ steps.smart_file_aggregation.$return_value.categories.byType.documents.length
+        > 0 ? 'Book Writing' : 'Game Development' }}"
+      Total Files: "{{ steps.smart_file_aggregation.$return_value.summary.totalFiles
+        }}"
+      Meeting ID: "{{ steps.creative_collaboration_meetings.$return_value.id }}"
+      Status: Active
+- namespace: cash_app_payment_portal
+  runtime: nodejs20.x
+  uses: "./cash_app_payment_portal/entry.js"
+
